@@ -232,7 +232,9 @@ def test_train_synthetic_end_to_end(db_conn: psycopg.Connection, synthetic_city:
     gate = gbm_row["gate"]
     assert set(gate.keys()) == {"passed", "checks"}
     check_names = {c["name"] for c in gate["checks"]}
-    assert _CHECK_NAMES <= check_names
+    # First gbm for this city, so no active one: the count check is still against bd
+    # (`mae_vs_ref`) and no `_vs_active` check is present.
+    assert check_names == _CHECK_NAMES
     for c in gate["checks"]:
         assert set(c.keys()) == {"name", "value", "threshold", "ok"}
     assert gate["passed"] == all(c["ok"] for c in gate["checks"])

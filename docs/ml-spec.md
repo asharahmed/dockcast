@@ -348,9 +348,20 @@ Reference `ref` = `bd_cal` if it exists else `bd_raw`.
 Candidate `cand` is promoted iff **all** hold:
 1. `B(bike, cand) ≤ 0.95 · B(bike, ref)` and `B(dock, cand) ≤ 0.95 · B(dock, ref)`
 2. `ECE(bike, cand) ≤ 0.05` and `ECE(dock, cand) ≤ 0.05` (pooled over `h`)
-3. `MAE(cand) ≤ MAE(ref)` (pooled)
+3. If no `active` GBM exists: `MAE(cand) ≤ MAE(ref)` (pooled)
 4. If an `active` GBM exists, re-score it on the same `val` rows;
-   `B(t, cand) ≤ B(t, active)` for both targets.
+   `B(t, cand) ≤ B(t, active)` for both targets, and `MAE(cand) ≤ MAE(active)`
+   (pooled) in place of check 3.
+
+Why check 3 drops out once a GBM is active (changed 2026-12-13): `M_cnt` is an
+L2 (mean) regressor but is scored on MAE, which favours a prediction near the
+current count whenever most counts do not move. In the low-ridership weeks of
+late 2026 (72% of labels unchanged, up from 63% in October) bd's expected count
+and even persistence beat every GBM on MAE while the GBM stayed ~8% ahead on
+RMSE, so `MAE(cand) ≤ MAE(ref)` rejected every candidate from 2026-11-23 to
+2026-12-13. The active GBM trailed bd by more, and the candidates beat it on
+every metric. Against the incumbent, the count check still blocks a candidate
+that predicts counts worse than the model it would replace.
 
 Else the candidate is stored with `status='shadow'` (single shadow slot: it
 replaces the previous shadow). Every run writes `model_versions` +
@@ -359,10 +370,11 @@ value)` regardless of outcome (`tier` in the key since migration 0002: a gbm
 version stores its own rows as `tier='gbm'`; `persistence`/`bd_raw`/`bd_cal`
 rows are stored on the run's bd version). `model_versions.metrics_val` (JSON) has the
 `MetricsVal` shape and `model_versions.gate` the `Gate` shape defined in
-`api.md §4`; the check names are fixed: `brier_bike_vs_ref, brier_dock_vs_ref,
-ece_bike, ece_dock, mae_vs_ref, brier_bike_vs_active, brier_dock_vs_active`
-(the last two present only when an active GBM exists). Reliability bins are
-written to `model_eval` and `model_metrics_daily` as metrics
+`api.md §4`; the check names are fixed. With no active GBM: `brier_bike_vs_ref,
+brier_dock_vs_ref, ece_bike, ece_dock, mae_vs_ref`. With one: `brier_bike_vs_ref,
+brier_dock_vs_ref, ece_bike, ece_dock, brier_bike_vs_active, brier_dock_vs_active,
+mae_vs_active`. Versions trained before this change carry `mae_vs_ref` in both
+cases. Reliability bins are written to `model_eval` and `model_metrics_daily` as metrics
 `rel_bin_<b>_mean_pred`, `rel_bin_<b>_frac_pos`, `rel_bin_<b>_n` for `b ∈ 0..9`
 at `horizon = 0`.
 

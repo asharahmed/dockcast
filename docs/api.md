@@ -195,7 +195,7 @@ ModelResponse: {
 ModelVersionSummary: { id, tier, status, trained_for_date, created_at, activated_at, feature_schema_version, train_window: [string,string]|null, metrics_val: MetricsVal|null, gate: Gate|null }
 MetricsVal: { n_val: number, brier: { bike: number, dock: number }, logloss: { bike, dock }, auc: { bike: number|null, dock: number|null }, ece: { bike, dock }, mae: number, rmse: number,
               brier_at_risk: { bike, dock }, ref: { tier: 'bd_cal'|'bd_raw'|null, brier: { bike, dock }|null, mae: number|null } }   // pooled over horizons, val split; `ref` = the baseline it was compared to (gbm only)
-Gate: { passed: boolean, checks: [{ name: string, value: number|null, threshold: number|null, ok: boolean }] }   // names: brier_bike_vs_ref, brier_dock_vs_ref, ece_bike, ece_dock, mae_vs_ref, brier_bike_vs_active, brier_dock_vs_active
+Gate: { passed: boolean, checks: [{ name: string, value: number|null, threshold: number|null, ok: boolean }] }   // names: brier_bike_vs_ref, brier_dock_vs_ref, ece_bike, ece_dock, then mae_vs_ref (no active gbm) or brier_bike_vs_active, brier_dock_vs_active, mae_vs_active
 ```
 ### GET /model/versions/:id  — operator only; `private, no-store`, `Vary: Cookie`
 404 `not_found` for anyone who is not an operator, the same as for an unknown id, so the public view has nothing to probe.

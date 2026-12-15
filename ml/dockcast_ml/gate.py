@@ -3,7 +3,9 @@
 Decides whether a freshly trained `gbm` candidate is promoted to `active` or
 stored as `shadow`, by comparing pooled (`slice='all'`, all horizons pooled)
 `val`-split metrics against a reference tier (`bd_cal` if it exists else
-`bd_raw`) and, if one exists, the currently `active` gbm.
+`bd_raw`) and, if one exists, the currently `active` gbm. The expected-count
+check compares against the reference only while no gbm is active; once one is,
+it compares against the active gbm instead (see `evaluate_gate`).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ _BRIER_VS_REF_THRESHOLD = 0.95
 _ECE_THRESHOLD = 0.05
 _MAE_VS_REF_THRESHOLD = 1.0
 _BRIER_VS_ACTIVE_THRESHOLD = 1.0
+_MAE_VS_ACTIVE_THRESHOLD = 1.0
 
 
 @dataclass
@@ -61,23 +64,38 @@ def _absolute_check(name: str, value: float, threshold: float) -> Check:
 
 def evaluate_gate(cand: dict, ref: dict, active: dict | None, reference_tier: str) -> GateResult:
     """`cand`/`ref`/`active`: `{'brier_bike','brier_dock','ece_bike','ece_dock','mae'}` pooled
-    over horizons, slice `'all'`, on `val`. `active` is `None` when no active gbm exists yet —
-    the two `_vs_active` checks are then omitted entirely (not included with null values).
+    over horizons, slice `'all'`, on `val`.
+
+    `active` is `None` when no active gbm exists yet (the first cutover). The checks are then
+    the five reference/absolute ones, ending with `mae_vs_ref`, and no `_vs_active` check is
+    included (not even with null values).
+
+    With an active gbm, `mae_vs_ref` is replaced by `mae_vs_active`, so the checks are
+    `brier_*_vs_ref`, `ece_*`, `brier_*_vs_active`, `mae_vs_active`. `M_cnt` is an L2 (mean)
+    regressor but the gate scores it on MAE, where a prediction near the current count wins
+    whenever most counts do not move. In the low-ridership weeks of late 2026 that let bd's
+    expected count (and persistence) beat every gbm on MAE while the gbm stayed ~8% ahead on
+    RMSE, so `mae_vs_ref` rejected every candidate from 2026-11-23 to 2026-12-13 even though
+    the active gbm trailed bd by more and the candidates beat it on every metric. Holding the
+    candidate to the model it would replace keeps the count check meaningful without blocking
+    promotion on a gap the incumbent has too.
     """
     checks = [
         _ratio_check("brier_bike_vs_ref", cand["brier_bike"], ref["brier_bike"], _BRIER_VS_REF_THRESHOLD),
         _ratio_check("brier_dock_vs_ref", cand["brier_dock"], ref["brier_dock"], _BRIER_VS_REF_THRESHOLD),
         _absolute_check("ece_bike", cand["ece_bike"], _ECE_THRESHOLD),
         _absolute_check("ece_dock", cand["ece_dock"], _ECE_THRESHOLD),
-        _ratio_check("mae_vs_ref", cand["mae"], ref["mae"], _MAE_VS_REF_THRESHOLD),
     ]
-    if active is not None:
+    if active is None:
+        checks.append(_ratio_check("mae_vs_ref", cand["mae"], ref["mae"], _MAE_VS_REF_THRESHOLD))
+    else:
         checks.append(
             _ratio_check("brier_bike_vs_active", cand["brier_bike"], active["brier_bike"], _BRIER_VS_ACTIVE_THRESHOLD)
         )
         checks.append(
             _ratio_check("brier_dock_vs_active", cand["brier_dock"], active["brier_dock"], _BRIER_VS_ACTIVE_THRESHOLD)
         )
+        checks.append(_ratio_check("mae_vs_active", cand["mae"], active["mae"], _MAE_VS_ACTIVE_THRESHOLD))
     passed = all(c.ok for c in checks)
     return GateResult(passed=passed, reference_tier=reference_tier, checks=checks)
 
